@@ -13,11 +13,9 @@ services:
   game:
     build:
       context: .
-      args:
-        UID: ${COMPOSE_USER_ID:-1000}
-        GID: ${COMPOSE_GROUP_ID:-1000}
       dockerfile_inline: |
-        FROM ruby:3.3
+        FROM ruby:3.4.11
+        COPY --from=tianon/gosu /gosu /usr/local/bin/
 
         EXPOSE 4201
         EXPOSE 4202
@@ -25,15 +23,8 @@ services:
         VOLUME /ares/aresmush
         VOLUME /ares/aresmush/game
 
-        ARG UID
-        ARG GID
-        RUN groupadd -g $$GID ares && \
-          useradd -d /ares -m -u $$UID -g ares ares
-
-        RUN set -eux; \
-          apt-get install --update -y gosu; \
-          apt-get dist-clean; \
-          gosu nobody true
+        RUN groupadd -g ${COMPOSE_GROUP_ID:-1000} ares && \
+          useradd -d /ares -m -u ${COMPOSE_USER_ID:-1000} -g ares ares
 
         RUN mkdir /ares/aresmush
         COPY aresmush/Gemfile* /ares/aresmush/
@@ -61,27 +52,18 @@ services:
   web:
     build:
       context: .
-      args:
-        UID: ${COMPOSE_USER_ID:-1000}
-        GID: ${COMPOSE_GROUP_ID:-1000}
       dockerfile_inline: |
-        FROM node:26
+        FROM node:22.24
+        COPY --from=tianon/gosu /gosu /usr/local/bin/
 
         EXPOSE 4200
         VOLUME /ares/ares-webportal
         VOLUME /ares/ares-webportal/node_modules
         VOLUME /ares/aresmush/game
 
-        ARG UID
-        ARG GID
         RUN deluser --remove-home node
-        RUN groupadd -g $$GID ares && \
-          useradd -d /ares -m -u $$UID -g ares ares
-
-        RUN set -eux; \
-          apt-get install --update -y gosu; \
-          apt-get dist-clean; \
-          gosu nobody true
+        RUN groupadd -g ${COMPOSE_GROUP_ID:-1000} ares && \
+          useradd -d /ares -m -u ${COMPOSE_USER_ID:-1000} -g ares ares
 
         RUN npm install -g ember-cli@4.12
 
