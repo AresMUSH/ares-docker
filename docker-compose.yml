@@ -1,19 +1,83 @@
 services:
-  game:
-    image: lynnfaraday/aresmush:2.11.0
-    working_dir: /ares
+  redis:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM redis:8.8
+        COPY bin/redis-entrypoint.sh redis.conf /
+        ENTRYPOINT ["/redis-entrypoint.sh"]
+    restart: always
     volumes:
-      - ./:/ares
-      - node_modules:/ares/ares-webportal/node_modules
-    user: ares
+      - redis:/data
+    command: redis-server /data/redis.conf
+  game:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM ruby:3.4.11
+        COPY --from=tianon/gosu /gosu /usr/local/bin/
+
+        EXPOSE 4201
+        EXPOSE 4202
+        EXPOSE 4203
+        VOLUME /ares/aresmush
+        VOLUME /ares/aresmush/game
+
+        RUN groupadd -g ${COMPOSE_GROUP_ID:-1000} ares && \
+          useradd -d /ares -m -u ${COMPOSE_USER_ID:-1000} -g ares ares
+
+        RUN mkdir /ares/aresmush
+        COPY aresmush/Gemfile* /ares/aresmush/
+        RUN chown -R ares:ares /ares/
+
+        USER ares
+        WORKDIR /ares/aresmush
+        ENV GEM_HOME=/usr/local/bundle
+        RUN echo 'PATH="$$GEM_HOME/bin:$$PATH"' >> /ares/.profile
+        RUN bundle install
+
+        USER root
+        COPY bin/game-entrypoint.sh /
+        ENTRYPOINT ["/game-entrypoint.sh"]
+    depends_on:
+      - redis
+    volumes:
+      - ./aresmush:/ares/aresmush
+      - ./game:/ares/aresmush/game
     ports:
-      - 4200:4200
       - 4201:4201
       - 4202:4202
       - 4203:4203
-      - 7020:7020
-      - 7357:7357
-    tty: true
-    command: redis-server /ares/data/redis.conf
+    command: /ares/aresmush/bin/devstart
+  web:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM node:22.24
+        COPY --from=tianon/gosu /gosu /usr/local/bin/
+
+        EXPOSE 4200
+        VOLUME /ares/ares-webportal
+        VOLUME /ares/ares-webportal/node_modules
+        VOLUME /ares/aresmush/game
+
+        RUN deluser --remove-home node
+        RUN groupadd -g ${COMPOSE_GROUP_ID:-1000} ares && \
+          useradd -d /ares -m -u ${COMPOSE_USER_ID:-1000} -g ares ares
+
+        RUN npm install -g ember-cli@4.12
+
+        COPY bin/web-entrypoint.sh /
+        ENTRYPOINT ["/web-entrypoint.sh"]
+    depends_on:
+      - game
+    volumes:
+      - ./game:/ares/aresmush/game
+      - ./ares-webportal:/ares/ares-webportal
+      - node_modules:/ares/ares-webportal/node_modules
+    ports:
+      - 4200:4200
+    command: /ares/ares-webportal/bin/devportal
 volumes:
   node_modules:
+  redis:
